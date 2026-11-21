@@ -17,6 +17,7 @@ lango.json
 .freebuff/
 .bkps/
 .agents/
+.mkt/
 
 # Documentación de proceso interna
 AGENTS.md
