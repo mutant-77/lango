@@ -4,6 +4,6 @@
   "frontend:dir": "ui",
   "wailsjsdir": "./build",
   "info": {
-    "productVersion": "1.0.0"
+    "productVersion": "1.0.1"
   }
 }
