@@ -85,15 +85,6 @@ let _layoutPending = false;
 let _listGen = 0;
 let _listBusy = 0;
 let _pollInFlight = false;
-let _sepEl = null;
-
-function getSepElement() {
-  if (!_sepEl) {
-    _sepEl = document.createElement('div');
-    _sepEl.className = 'act-sep';
-  }
-  return _sepEl;
-}
 
 function groupOf(state) {
   if (state === 'busy' || state === 'waiting') return 0;
@@ -224,13 +215,12 @@ function markActive(id) {
   });
 }
 
-function updateListFade(target) {
-  const el = target && target.classList ? target : (target && target.target && target.target.classList ? target.target : null);
-  const bar = el || (typeof document !== 'undefined' ? document.getElementById('activitybar') : null);
-  if (!bar) return;
-  const { scrollTop, clientHeight, scrollHeight } = bar;
-  bar.classList.toggle('fade-top', scrollTop > 0);
-  bar.classList.toggle('fade-bottom', scrollTop + clientHeight < scrollHeight - 1);
+function updateListFade() {
+  for (const el of document.querySelectorAll('#activitybar .act-group')) {
+    const { scrollTop, clientHeight, scrollHeight } = el;
+    el.classList.toggle('fade-top', scrollTop > 0);
+    el.classList.toggle('fade-bottom', scrollTop + clientHeight < scrollHeight - 1);
+  }
 }
 
 function applyLayout() {
@@ -244,40 +234,20 @@ function applyLayout() {
   const layout = computeLayout(_sessions, _sessionOrder);
   const currentActCards = Array.from(bar.querySelectorAll('.act'));
 
-  // 1. Early exit (Requirement 4):
-  // Check if current DOM cards order, compact classes, and separator match desired layout
-  const expectedChildCount = layout.order.length + (layout.needSep ? 1 : 0);
-  let matches = bar.children.length === expectedChildCount && currentActCards.length === layout.order.length;
+  const live = document.getElementById('act-live');
+  const idle = document.getElementById('act-idle');
+  const sep = document.getElementById('act-sep');
+  const liveIds = layout.order.filter(id => !layout.compact.has(id));
+  const idleIds = layout.order.filter(id => layout.compact.has(id));
 
-  if (matches) {
-    for (let i = 0; i < layout.order.length; i++) {
-      const card = currentActCards[i];
-      const id = layout.order[i];
-      if (card.dataset.id !== id || card.classList.contains('compact') !== layout.compact.has(id)) {
-        matches = false;
-        break;
-      }
-    }
-  }
+  sep.hidden = !layout.needSep;
+  sep.textContent = `Not started (${layout.freshCount})`;
 
-  if (matches) {
-    const currentSep = bar.querySelector('.act-sep');
-    if (Boolean(currentSep) !== layout.needSep) {
-      matches = false;
-    } else if (layout.needSep) {
-      const firstCompactId = layout.order.find(id => layout.compact.has(id));
-      const firstCompactCard = firstCompactId ? bar.querySelector(`.act[data-id="${firstCompactId}"]`) : null;
-      if (!firstCompactCard || currentSep.nextElementSibling !== firstCompactCard) {
-        matches = false;
-      }
-    }
-  }
-
-  if (matches) {
-    if (layout.needSep) {
-      const sep = bar.querySelector('.act-sep') || getSepElement();
-      sep.textContent = `Not started (${layout.freshCount})`;
-    }
+  // 1. Early exit: each zone already holds its cards, in order.
+  const holds = (group, ids, compact) => group.children.length === ids.length &&
+    ids.every((id, i) => group.children[i].dataset.id === id &&
+      group.children[i].classList.contains('compact') === compact);
+  if (holds(live, liveIds, false) && holds(idle, idleIds, true)) {
     _layoutPending = false;
     updateListFade();
     return;
@@ -296,7 +266,7 @@ function applyLayout() {
   let activeWasVisible = false;
   const activeCard = _activeId ? bar.querySelector(`.act[data-id="${_activeId}"]`) : null;
   if (activeCard) {
-    const bRect = bar.getBoundingClientRect();
+    const bRect = activeCard.parentElement.getBoundingClientRect();
     const cRect = activeCard.getBoundingClientRect();
     activeWasVisible = (cRect.top < bRect.bottom && cRect.bottom > bRect.top);
   }
@@ -306,34 +276,11 @@ function applyLayout() {
     card.classList.toggle('compact', layout.compact.has(card.dataset.id));
   }
 
-  // 4. Handle separator
-  let sepNode = null;
-  if (layout.needSep) {
-    sepNode = getSepElement();
-    sepNode.textContent = `Not started (${layout.freshCount})`;
-  } else if (_sepEl && _sepEl.parentNode === bar) {
-    _sepEl.remove();
-  }
-
-  // 5. Build desired sequence of nodes
-  const cardMap = new Map();
-  for (const card of currentActCards) {
-    cardMap.set(card.dataset.id, card);
-  }
-
-  const desiredNodes = [];
-  let sepPlaced = false;
-  for (const id of layout.order) {
-    if (layout.needSep && !sepPlaced && layout.compact.has(id)) {
-      desiredNodes.push(sepNode);
-      sepPlaced = true;
-    }
-    const card = cardMap.get(id);
-    if (card) desiredNodes.push(card);
-  }
-
-  // 6. Relocate DOM nodes
-  relocateNodes(bar, desiredNodes);
+  // 4. Move cards to their zone
+  const cardMap = new Map(currentActCards.map(card => [card.dataset.id, card]));
+  const nodes = ids => ids.map(id => cardMap.get(id)).filter(Boolean);
+  relocateNodes(live, nodes(liveIds));
+  relocateNodes(idle, nodes(idleIds));
 
   // 7. Measure new tops and animate (FLIP)
   const prefersReduced = Boolean(
@@ -541,7 +488,7 @@ function renderSessions() {
       const inst = _sessions.get(id);
       if (inst) {
         const card = makeActItem(inst, inst.id === _activeId);
-        bar.appendChild(card);
+        document.getElementById(inst.state === 'fresh' ? 'act-idle' : 'act-live').appendChild(card);
         domMap.set(id, card);
       }
     }
@@ -3350,7 +3297,8 @@ function initDividers() {
           const sb = document.querySelector('.sidebar').getBoundingClientRect();
           const head = document.querySelector('.sessions .pane-head');
           const list = document.getElementById('activitybar');
-          const contentH = (head ? head.offsetHeight : 0) + (list ? list.scrollHeight : 0);
+          let contentH = (head ? head.offsetHeight : 0) + (list ? list.scrollHeight : 0);
+          for (const g of list?.querySelectorAll('.act-group') ?? []) contentH += g.scrollHeight - g.clientHeight;
           let h = Math.max(80, Math.min(ev.clientY - sb.top, sb.height - 120));
           if (contentH > 0) {
             h = Math.min(h, contentH);
@@ -3403,12 +3351,13 @@ function initSessionListEvents() {
       applyLayout();
     }
   });
-  bar.addEventListener('scroll', updateListFade, { passive: true });
+  // scroll does not bubble: capture it from both zones
+  bar.addEventListener('scroll', updateListFade, { passive: true, capture: true });
   if (typeof ResizeObserver !== 'undefined') {
     const ro = new ResizeObserver(() => {
       updateListFade();
     });
-    ro.observe(bar);
+    for (const g of bar.querySelectorAll('.act-group')) ro.observe(g);
   }
 }
 

@@ -108,26 +108,35 @@ body {
   display: flex; flex-direction: column;
   padding: 8px 10px 10px;
   gap: 4px;
-  overflow-y: auto; overflow-x: hidden;
+  overflow: hidden;
 }
+/* Started sessions stay put; only the unstarted ones absorb the lack of space. */
+.act-group {
+  display: flex; flex-direction: column; gap: 4px;
+  min-height: 0; overflow-y: auto; overflow-x: hidden;
+}
+.act-group:empty { display: none; }
+#act-live { flex: 0 1 auto; }
+#act-idle { flex: 1 1000 auto; min-height: 30px; }
+#act-idle:has(> .act:nth-child(2)) { min-height: 64px; }
 
 /* Scroll gradient masks */
-.session-list.fade-top {
+.act-group.fade-top {
   -webkit-mask-image: linear-gradient(to bottom, transparent, #000 16px);
   mask-image: linear-gradient(to bottom, transparent, #000 16px);
 }
-.session-list.fade-bottom {
+.act-group.fade-bottom {
   -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 16px), transparent);
   mask-image: linear-gradient(to bottom, #000 calc(100% - 16px), transparent);
 }
-.session-list.fade-top.fade-bottom {
+.act-group.fade-top.fade-bottom {
   -webkit-mask-image: linear-gradient(to bottom, transparent, #000 16px calc(100% - 16px), transparent);
   mask-image: linear-gradient(to bottom, transparent, #000 16px calc(100% - 16px), transparent);
 }
 
 /* Session card: [status dot] [tile  name  tag  close] / [path in mono] */
 #activitybar .act {
-  padding: 9px 8px 9px 14px;
+  padding: 7px 8px 7px 14px;
   display: flex; align-items: center; gap: 12px;
   color: var(--text-secondary);
   background: transparent;
@@ -187,7 +196,7 @@ body {
   }
 }
 
-.act-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.act-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .act-line { display: flex; align-items: center; gap: 8px; height: 20px; min-width: 0; }
 
 /* Dynamic Agent Dot Colors */
@@ -292,6 +301,7 @@ body {
   user-select: none;
   flex-shrink: 0;
 }
+.act-sep[hidden] { display: none; }
 .act-sep::after {
   content: '';
   flex: 1;
